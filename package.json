@@ -1,0 +1,11 @@
+{
+  "name": "spendwise",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SpendWise - full-stack personal expense tracker (Node 22.5+, built-in SQLite, zero dependencies)",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": { "node": ">=22.5.0" }
+}

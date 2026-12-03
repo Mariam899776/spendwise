@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SpendWise — Personal Expense Tracker</title>
+<meta name="description" content="SpendWise: track income and expenses, set monthly budgets, see where your money goes, and export everything to Excel.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='46' fill='%230f766e'/><text x='50' y='66' font-size='52' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'>S</text></svg>">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">S</span>
+    <div>
+      <h1>SpendWise</h1>
+      <p class="tagline">Know where every pound goes</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <select id="monthPicker" aria-label="Month"></select>
+    <select id="currencyPicker" aria-label="Currency">
+      <option value="EGP">EGP £</option>
+      <option value="USD">USD $</option>
+      <option value="EUR">EUR €</option>
+      <option value="SAR">SAR ﷼</option>
+    </select>
+    <a id="exportBtn" class="btn ghost" href="/api/export.xlsx" download title="Download Excel report">⬇ Excel</a>
+    <button id="themeToggle" class="btn ghost" title="Toggle dark mode">🌙</button>
+    <button id="addTxBtn" class="btn primary">+ Add</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-view="dashboard">Dashboard</button>
+  <button class="tab" data-view="transactions">Transactions</button>
+  <button class="tab" data-view="budgets">Budgets</button>
+</nav>
+
+<main>
+  <!-- DASHBOARD -->
+  <section id="view-dashboard" class="view active">
+    <div class="cards">
+      <div class="card stat">
+        <span class="stat-label">Income</span>
+        <span class="stat-value income" id="statIncome">—</span>
+        <span class="stat-sub" id="statIncomeCount"></span>
+      </div>
+      <div class="card stat">
+        <span class="stat-label">Expenses</span>
+        <span class="stat-value expense" id="statExpense">—</span>
+        <span class="stat-sub" id="statExpenseCount"></span>
+      </div>
+      <div class="card stat">
+        <span class="stat-label">Net savings</span>
+        <span class="stat-value" id="statNet">—</span>
+        <span class="stat-sub" id="statNetSub"></span>
+      </div>
+      <div class="card stat">
+        <span class="stat-label">Savings rate</span>
+        <span class="stat-value" id="statRate">—</span>
+        <span class="stat-sub">of income kept</span>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>Spending by category</h2>
+        <div class="donut-wrap">
+          <canvas id="donutChart" width="260" height="260"></canvas>
+          <ul id="donutLegend" class="legend"></ul>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Last 6 months</h2>
+        <canvas id="barsChart" width="520" height="280"></canvas>
+        <div class="chart-key">
+          <span><i class="sw income"></i>Income</span>
+          <span><i class="sw expense"></i>Expenses</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Daily spending this month</h2>
+      <canvas id="lineChart" width="1100" height="240"></canvas>
+    </div>
+
+    <div class="card" id="budgetAlertsCard" hidden>
+      <h2>Budget watch</h2>
+      <div id="budgetAlerts"></div>
+    </div>
+  </section>
+
+  <!-- TRANSACTIONS -->
+  <section id="view-transactions" class="view">
+    <div class="card">
+      <div class="filters">
+        <select id="filterType">
+          <option value="">All types</option>
+          <option value="expense">Expenses</option>
+          <option value="income">Income</option>
+        </select>
+        <select id="filterCategory"><option value="">All categories</option></select>
+        <input id="filterQ" type="search" placeholder="Search notes…">
+      </div>
+      <table class="tx-table">
+        <thead>
+          <tr><th>Date</th><th>Category</th><th>Note</th><th>Method</th><th class="num">Amount</th><th></th></tr>
+        </thead>
+        <tbody id="txBody"></tbody>
+      </table>
+      <div class="pager">
+        <button id="prevPage" class="btn ghost">‹ Prev</button>
+        <span id="pageInfo"></span>
+        <button id="nextPage" class="btn ghost">Next ›</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- BUDGETS -->
+  <section id="view-budgets" class="view">
+    <div class="card">
+      <h2>Monthly budgets <span class="muted" id="budgetMonthLabel"></span></h2>
+      <p class="muted">Set a spending cap per category. Bars fill as you spend; they turn red when you go over.</p>
+      <div id="budgetList"></div>
+    </div>
+    <div class="card">
+      <h2>Categories</h2>
+      <div id="categoryList" class="cat-list"></div>
+      <form id="addCategoryForm" class="inline-form">
+        <input id="newCatName" placeholder="New category name" maxlength="40" required>
+        <select id="newCatKind"><option value="expense">Expense</option><option value="income">Income</option></select>
+        <input id="newCatColor" type="color" value="#0ea5e9" title="Color">
+        <button class="btn primary" type="submit">Add category</button>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>SpendWise demo — data resets on demand.</span>
+  <button id="resetDemo" class="btn ghost small">Reset demo data</button>
+</footer>
+
+<!-- ADD / EDIT MODAL -->
+<dialog id="txDialog">
+  <form id="txForm" method="dialog">
+    <h2 id="txDialogTitle">Add transaction</h2>
+    <div class="type-switch">
+      <label><input type="radio" name="type" value="expense" checked> Expense</label>
+      <label><input type="radio" name="type" value="income"> Income</label>
+    </div>
+    <label>Amount
+      <input id="txAmount" type="number" min="0.01" step="0.01" required placeholder="0.00">
+    </label>
+    <label>Category
+      <select id="txCategory" required></select>
+    </label>
+    <label>Date
+      <input id="txDate" type="date" required>
+    </label>
+    <label>Payment method
+      <select id="txMethod">
+        <option value="cash">Cash</option>
+        <option value="card">Card</option>
+        <option value="wallet">Mobile wallet</option>
+        <option value="bank">Bank transfer</option>
+      </select>
+    </label>
+    <label>Note
+      <input id="txNote" maxlength="200" placeholder="Optional note">
+    </label>
+    <div class="dialog-actions">
+      <button type="button" class="btn ghost" id="txCancel">Cancel</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
