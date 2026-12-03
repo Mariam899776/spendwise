@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SpendWise Admin</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='46' fill='%230f766e'/><text x='50' y='66' font-size='52' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'>S</text></svg>">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .admin-wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  .login-box { max-width: 380px; margin: 12vh auto 0; }
+  .login-box h1 { font-size: 22px; margin-bottom: 6px; }
+  .login-box form { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+  .danger-zone { border: 1px solid var(--expense); }
+  .admin-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+  .admin-head h1 { font-size: 22px; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+</style>
+</head>
+<body>
+<div class="admin-wrap">
+
+  <!-- LOGIN -->
+  <div id="loginView" class="login-box card" hidden>
+    <h1>SpendWise Admin</h1>
+    <p class="muted" id="loginHint">Enter the admin password.</p>
+    <form id="loginForm">
+      <input id="pw" type="password" placeholder="Admin password" autocomplete="current-password" required minlength="4">
+      <button class="btn primary" type="submit">Log in</button>
+      <span class="muted" id="loginError" style="color:var(--expense)"></span>
+    </form>
+    <p class="muted" style="margin-top:14px"><a href="/" style="color:var(--accent)">← Back to SpendWise</a></p>
+  </div>
+
+  <!-- PANEL -->
+  <div id="panelView" hidden>
+    <div class="admin-head">
+      <h1>Admin</h1>
+      <div>
+        <a class="btn ghost" href="/">View site</a>
+        <button class="btn ghost" id="logoutBtn">Log out</button>
+      </div>
+    </div>
+
+    <div class="stat-grid" id="statGrid"></div>
+
+    <div class="card">
+      <h2>Latest transactions <span class="muted">(all months, max 200)</span></h2>
+      <table class="tx-table">
+        <thead><tr><th>Date</th><th>Category</th><th>Note</th><th>Type</th><th class="num">Amount</th><th></th></tr></thead>
+        <tbody id="adminTxBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card danger-zone">
+      <h2>Danger zone</h2>
+      <p class="muted">These actions cannot be undone.</p>
+      <div style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap">
+        <button class="btn" id="resetDemoBtn">Reset demo data</button>
+        <button class="btn danger" id="wipeBtn">Delete ALL transactions & budgets</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+let token = localStorage.getItem('sw-admin-token') || '';
+
+const fmt = c => (c/100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || 'GET',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== '/api/admin/login') { showLogin(); throw new Error('unauthorized'); }
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+async function showLogin() {
+  const state = await api('/api/admin/state').catch(() => ({ passwordSet: true }));
+  if (state.authed) return showPanel();
+  $('#panelView').hidden = true;
+  $('#loginView').hidden = false;
+  $('#loginHint').textContent = state.passwordSet
+    ? 'Enter the admin password.'
+    : 'First visit: the password you enter now becomes the admin password. Choose something only you know.';
+}
+
+async function showPanel() {
+  $('#loginView').hidden = true;
+  $('#panelView').hidden = false;
+  const [stats, tx] = await Promise.all([api('/api/admin/stats'), api('/api/admin/transactions')]);
+  $('#statGrid').innerHTML = `
+    <div class="card stat"><span class="stat-label">Transactions</span><span class="stat-value">${stats.transactions}</span><span class="stat-sub">${stats.first_date || '—'} → ${stats.last_date || '—'}</span></div>
+    <div class="card stat"><span class="stat-label">All-time income</span><span class="stat-value income">${fmt(stats.income_cents)}</span></div>
+    <div class="card stat"><span class="stat-label">All-time expenses</span><span class="stat-value expense">${fmt(stats.expense_cents)}</span></div>
+    <div class="card stat"><span class="stat-label">Categories / budgets</span><span class="stat-value">${stats.categories} / ${stats.budgets}</span><span class="stat-sub">up since ${new Date(stats.started_at).toLocaleString()}</span></div>`;
+  $('#adminTxBody').innerHTML = tx.rows.map(t => `<tr>
+    <td class="muted">${t.date}</td>
+    <td><span class="cat-chip"><i style="background:${t.category_color}"></i>${t.category_name}</span></td>
+    <td>${t.note.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</td>
+    <td class="muted">${t.type}</td>
+    <td class="num ${t.type}">${t.type === 'expense' ? '−' : '+'}${fmt(t.amount_cents)}</td>
+    <td><button class="icon-btn" title="Delete" onclick="del(${t.id})">🗑️</button></td>
+  </tr>`).join('') || '<tr><td colspan="6" class="muted" style="text-align:center;padding:20px">No data.</td></tr>';
+}
+
+window.del = async id => {
+  if (!confirm('Delete transaction #' + id + '?')) return;
+  await api('/api/admin/transactions/' + id, { method: 'DELETE' });
+  showPanel();
+};
+
+$('#loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('#loginError').textContent = '';
+  try {
+    const data = await api('/api/admin/login', { method: 'POST', body: { password: $('#pw').value } });
+    token = data.token;
+    localStorage.setItem('sw-admin-token', token);
+    $('#pw').value = '';
+    showPanel();
+  } catch (err) { $('#loginError').textContent = err.message; }
+});
+
+$('#logoutBtn').addEventListener('click', async () => {
+  await api('/api/admin/logout', { method: 'POST' }).catch(() => {});
+  token = '';
+  localStorage.removeItem('sw-admin-token');
+  showLogin();
+});
+
+$('#resetDemoBtn').addEventListener('click', async () => {
+  if (!confirm('Restore the demo dataset? Current data is replaced.')) return;
+  await fetch('/api/demo/reset', { method: 'POST' });
+  showPanel();
+});
+
+$('#wipeBtn').addEventListener('click', async () => {
+  if (!confirm('Delete ALL transactions and budgets? This cannot be undone.')) return;
+  if (!confirm('Really delete everything?')) return;
+  await api('/api/admin/wipe', { method: 'POST' });
+  showPanel();
+});
+
+showLogin();
+</script>
+</body>
+</html>

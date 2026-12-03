@@ -6,6 +6,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { db, getSetting, setSetting, seedDemoData } = require('./db');
 const { buildXlsx } = require('./xlsx');
+const admin = require('./admin');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -295,6 +296,59 @@ async function handleApi(req, res, url, ip) {
   if (p === '/api/demo/reset' && method === 'POST') {
     db.exec('DELETE FROM transactions; DELETE FROM budgets;');
     seedDemoData();
+    return send(res, 200, { ok: true });
+  }
+
+  // ---- admin (password-protected; first password set becomes the admin password) ----
+
+  // GET /api/admin/state  {passwordSet: bool}
+  if (p === '/api/admin/state' && method === 'GET') {
+    return send(res, 200, { passwordSet: admin.isSet(), authed: admin.check(req) });
+  }
+
+  // POST /api/admin/login {password}
+  if (p === '/api/admin/login' && method === 'POST') {
+    if (admin.loginLimited(ip)) return send(res, 429, { error: 'Too many attempts, try again in a few minutes.' });
+    const body = await readBody(req);
+    const result = admin.login(String(body.password || ''));
+    if (result.error) return send(res, 401, { error: result.error });
+    return send(res, 200, { token: result.token });
+  }
+
+  // POST /api/admin/logout
+  if (p === '/api/admin/logout' && method === 'POST') {
+    admin.logout(req);
+    return send(res, 200, { ok: true });
+  }
+
+  // GET /api/admin/stats
+  if (p === '/api/admin/stats' && method === 'GET') {
+    if (!admin.check(req)) return send(res, 401, { error: 'unauthorized' });
+    return send(res, 200, admin.stats());
+  }
+
+  // GET /api/admin/transactions  (latest 200, all months)
+  if (p === '/api/admin/transactions' && method === 'GET') {
+    if (!admin.check(req)) return send(res, 401, { error: 'unauthorized' });
+    const rows = db.prepare(`
+      SELECT t.*, c.name AS category_name, c.color AS category_color
+      FROM transactions t JOIN categories c ON c.id = t.category_id
+      ORDER BY t.date DESC, t.id DESC LIMIT 200`).all();
+    return send(res, 200, { rows });
+  }
+
+  // DELETE /api/admin/transactions/:id
+  const adminTxMatch = p.match(/^\/api\/admin\/transactions\/(\d+)$/);
+  if (adminTxMatch && method === 'DELETE') {
+    if (!admin.check(req)) return send(res, 401, { error: 'unauthorized' });
+    const info = db.prepare('DELETE FROM transactions WHERE id = ?').run(Number(adminTxMatch[1]));
+    return send(res, info.changes ? 200 : 404, { ok: !!info.changes });
+  }
+
+  // POST /api/admin/wipe  (delete ALL transactions + budgets, keep categories)
+  if (p === '/api/admin/wipe' && method === 'POST') {
+    if (!admin.check(req)) return send(res, 401, { error: 'unauthorized' });
+    db.exec('DELETE FROM transactions; DELETE FROM budgets;');
     return send(res, 200, { ok: true });
   }
 

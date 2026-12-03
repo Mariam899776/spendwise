@@ -17,6 +17,7 @@ A full-stack expense tracker: record income and spending, watch monthly budgets,
 - **Multi-currency display** — EGP, USD, EUR, SAR.
 - **Dark mode** — follows system preference, toggle persisted in `localStorage`.
 - **Demo mode** — ships with 6 months of realistic sample data and a one-click "reset demo data".
+- **Admin page** — at `/admin.html`: first-run password setup (the first password entered becomes the admin password, stored PBKDF2-SHA256 hashed with 120k iterations), session tokens, login rate limiting (10 attempts / 5 min / IP), all-time stats, latest transactions across all months, per-row delete, demo reset, and a double-confirmed wipe.
 
 ## Why zero dependencies?
 
@@ -78,9 +79,13 @@ Environment variables:
 | DELETE | `/api/categories/:id` | Remove (only when unused) |
 | PUT | `/api/budgets` | Set/clear a monthly category budget |
 | PUT | `/api/settings` | Update currency |
+| GET/POST | `/api/admin/state` · `/api/admin/login` · `/api/admin/logout` | Admin auth (first-run sets password) |
+| GET | `/api/admin/stats` · `/api/admin/transactions` | Admin data (Bearer token) |
+| DELETE | `/api/admin/transactions/:id` | Admin delete |
+| POST | `/api/admin/wipe` | Delete all transactions + budgets |
 | GET | `/api/export.xlsx?month=` | Download the Excel report |
 | POST | `/api/demo/reset` | Restore demo data |
 
 ## Tests
 
-`npm test` runs 13 tests covering: CRC-32 against zlib's reference implementation, ZIP signatures, XML escaping, CRUD round-trips, validation failures, budget over-spend math, the Excel endpoint, demo reset, security headers, and path traversal.
+`npm test` runs 18 tests covering: CRC-32 against zlib's reference implementation, ZIP signatures, XML escaping, CRUD round-trips, validation failures, budget over-spend math, the Excel endpoint, demo reset, security headers, and path traversal.
